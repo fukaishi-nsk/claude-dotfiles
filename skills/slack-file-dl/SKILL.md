@@ -95,6 +95,8 @@ Slackの `slack_read_file` はAIの画面に画像を**描画するだけ**で�
    - direct fetch も、サムネURL（files.slack.com）へ遷移してからの同一オリジンfetchも `Failed to fetch`。**タブを files-pri のPDF URLへ遷移すると `https://slack-files.com/files-pri-safe/T…-F…/<名>.pdf?c=…` に着地し PDF が表示される**→ そこでヘルパー注入 → `fetch(location.href)` で取得できた（`document.contentType` が `application/pdf`、先頭 `%PDF-`）。`open` はPDF表示で戻りが遅いことがあるのでバックグラウンド起動＋待機で回した
    - 検証は**サイズ一致＋先頭 `%PDF-`＋末尾 `%%EOF`**、仕上げに `pdfinfo` でページ数。⚠バッチスクリプトはPNG/JPEGのマジックしか通さない（PDFは `.BAD` になる）ので、PDFは手順1〜4を手で回す
 
+7. **スレッドのDOMにサムネが出ない時のチームIDの拾い方**（2026-12-01 レディクル・フロンティア柴田さんのSlack Connect投稿PDFで実証）：スレッドを開いても `files-tmb`/`files-pri` がHTMLに無く、`a[href]` は `https://<相手ws>.slack.com/files/<自分のUID>/<FILE_ID>/<サニタイズ名>` だけだった。このURLを `open` →「Redirecting…」ページの「ブラウザで開く」リンクを `click()` → `app.slack.com/client/.../<CH>` のファイル表示に着地し、HTMLに `files-pri/T…-F…/download/…` が出る（フロンティア＝`T01GESE7WEM`）。あとはバッチスクリプトの4番目の引数にそのチームIDを渡せば、PDFも自動の「files-priへ遷移」モードで取れた（2.4MB/360KB・バイト一致）
+
 ## バッチ回収スクリプト（2026-09-08 島津第六回で実証: 24枚・65.9MBを1分17秒で全件バイト一致）
 
 - 上の手順1〜4をそのまま `~/claude-dotfiles/skills/slack-file-dl/scripts/slack_files_batch_dl.sh` に定型化した（⚠️`~/.claude/skills/slack-file-dl/` はSKILL.mdだけのsymlinkなので、スクリプトは正本パスで呼ぶ）。**枚数が多いときはまずこれ**（引数＝`/messages/`形式パーマリンク・リストファイル（`FILE_ID<TAB>保存名[<TAB>元ファイル名]`）・出力先）。direct fetchが落ちたら自動で「タブをfiles-priへ遷移」モードに切り替え、各ファイルをサイズ一致＋PNG/JPEGマジックで検証してから保存する（不一致は `.BAD` 付きで残す）

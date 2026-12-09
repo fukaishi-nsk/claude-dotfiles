@@ -15,6 +15,8 @@
 # Mac (2026-10-19, Mac mini): agy is ~/.local/bin/agy and needs the same read_url allow-rule in its own
 #   ~/.gemini/antigravity-cli/settings.json (without it, agy prints NOTHING and the reason is only on stderr).
 #   Always pass --model: agy's default model is not necessarily Gemini (the list also has Claude / GPT-OSS).
+#   2026-12-09: gemini-4-argon-medium vanished from `agy models` (run failed with "invalid model selection").
+#   Default is now gemini-4-neon-high; override with AGY_MODEL=<id from `agy models`>.
 #   Grok CLI: installed on the MacBook on 2026-11-10 (~/.grok/bin/grok, web-search answer verified in 18 s).
 #   Also on the Mac mini since 2026-11-10 (1.0.77, ~/.grok/bin/grok, web-search answer verified in 17 s).
 #   On a machine without the CLI, ask Grok through the grok MCP (mcp__grok__ask_grok) instead.
@@ -38,7 +40,7 @@ case "$provider" in
   gemini)
     agy_exe="$(first_exe "$HOME/AppData/Local/agy/bin/agy.exe" "$HOME/.local/bin/agy")" \
       || { echo "agy not found" >&2; exit 3; }
-    limit "$agy_exe" --model gemini-4-argon-medium \
+    limit "$agy_exe" --model "${AGY_MODEL:-gemini-4-neon-high}" \
       --print-timeout "${minutes}m" --print "シェルコマンドやファイル操作は使わず、ウェブ検索とページ取得だけで調べ、最後まで回答を書き切ること。
 
 $prompt" < /dev/null

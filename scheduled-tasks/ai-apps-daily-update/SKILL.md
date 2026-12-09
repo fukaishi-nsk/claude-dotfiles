@@ -20,8 +20,9 @@ bash ~/claude-dotfiles/scripts/ai_update.sh
 ```
 
 スクリプトがすること（中身を変えたい時はスクリプトの正本 `~/claude-dotfiles/scripts/ai_update.sh` を直す）:
-- CLI を最新にする: Claude Code・Gemini CLI（npm）、Codex CLI（brew cask）、agy、Grok CLI
-- ChatGPT・Grok Bot・Nani・Antigravity・HyperFrames のうち、**起動中で更新待ちのプロセスがいるものだけ**を終了→更新の適用を待つ→起動し直す
+- CLI を最新にする: Claude Code・Gemini CLI（npm・新しい版がある時だけ入れる）、Codex CLI（brew cask）、agy、Grok CLI
+- ChatGPT・Grok Bot・Nani・Antigravity・HyperFrames のうち、**起動中で更新待ちのプロセスがいるものだけ**を終了→更新の適用を待つ→起動し直す。起動し直した直後に次の版が届いたら、もう一度入れる（最大3回）
+- 起動していないアプリは更新を確かめられないので「注意:」と出す
 - 出力は1行1件。先頭の語が種別（更新 / 変化なし / 再起動 / 更新待ち / 注意 / 失敗）
 
 ## 2. やらないこと

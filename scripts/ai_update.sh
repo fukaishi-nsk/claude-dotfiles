@@ -37,10 +37,23 @@ update_cli() {  # 名前 コマンド 更新コマンド…
   fi
 }
 
+update_npm() {  # 名前 コマンド パッケージ名
+  # 新しい版がある時だけ npm i する（2026-12-09〜）。npm i -g @latest は同じ版でも入れ直して
+  # package.json の日時だけ新しくし、それを rc-restart-on-update が「旧版」と見て
+  # remote-control を毎朝ムダに再起動していた（11/28・12/3・12/8・12/9 は版が変わっていない）。
+  local name="$1" cmd="$2" pkg="$3" before latest
+  before=$(ver "$cmd")
+  if [ "$before" = "なし" ]; then echo "注意: $name は入っていない（飛ばした）"; return; fi
+  latest=$(npm view "$pkg" version 2>/dev/null)
+  if [ -z "$latest" ]; then echo "失敗: $name の最新版を npm で調べられなかった（$before のまま）"; return; fi
+  if [ "$latest" = "$before" ]; then echo "変化なし: $name $before"; return; fi
+  update_cli "$name" "$cmd" npm i -g "$pkg@latest"
+}
+
 CLAUDE_CHANGED_NAME=""
 echo "== CLI =="
-update_cli "Claude Code" claude npm i -g @anthropic-ai/claude-code@latest
-update_cli "Gemini CLI"  gemini npm i -g @google/gemini-cli@latest
+update_npm "Claude Code" claude @anthropic-ai/claude-code
+update_npm "Gemini CLI"  gemini @google/gemini-cli
 brew update >/dev/null 2>&1
 if brew outdated --cask 2>/dev/null | grep -q '^codex'; then
   update_cli "Codex CLI" codex brew upgrade --cask codex
@@ -66,34 +79,52 @@ fi
 
 echo "== アプリ =="
 app_ver() { defaults read "/Applications/$1.app/Contents/Info.plist" CFBundleShortVersionString 2>/dev/null; }
-app_running() { pgrep -f "/Applications/$1.app/Contents/MacOS/" >/dev/null 2>&1; }
+# -a: macOS の pgrep は自分の親を結果から外す。定期実行は Claude デスクトップの中で動くので、
+#     -a が無いと Claude 本体が「起動していない」に見える（2026-12-09 実測）
+app_running() { pgrep -a -f "/Applications/$1.app/Contents/MacOS/" >/dev/null 2>&1; }
 app_pending() {  # 更新待ちのプロセス（Squirrel の ShipIt / Sparkle の Autoupdate）がいるか
   pgrep -f "ShipIt $2.ShipIt" >/dev/null 2>&1 || pgrep -f "Autoupdate $2 " >/dev/null 2>&1
 }
 
-handle_app() {  # 表示名 バンドルID 再起動してよいか(1/0)
-  local name="$1" id="$2" may="$3" before after i
-  [ -d "/Applications/$name.app" ] || return
-  before=$(app_ver "$name")
-  if ! app_pending "$name" "$id"; then echo "変化なし: $name $before（更新待ちなし）"; return; fi
-  if [ "$may" != 1 ] || [ "$RESTART" != 1 ]; then echo "更新待ち: $name $before（再起動していない）"; return; fi
-  if ! app_running "$name"; then echo "更新待ち: $name $before（起動していないので触っていない）"; return; fi
+app_quit_wait() {  # アプリを終了させ、更新の適用が終わるまで待つ（最長120秒）。終わらなければ 1
+  local name="$1" id="$2" i=0
   osascript -e "tell application id \"$id\" to quit" >/dev/null 2>&1
-  i=0
-  while [ $i -lt 40 ]; do   # 最長120秒: アプリが終わり、更新の適用も終わるまで待つ
-    if ! app_running "$name" && ! app_pending "$name" "$id"; then break; fi
+  while [ $i -lt 40 ]; do
+    if ! app_running "$name" && ! app_pending "$name" "$id"; then return 0; fi
     sleep 3; i=$((i+1))
   done
-  if app_running "$name"; then echo "失敗: $name が終了しなかった（$before のまま・保存の確認画面が出ている可能性）"; return; fi
-  open -g -a "/Applications/$name.app" >/dev/null 2>&1
-  sleep 8
-  after=$(app_ver "$name")
-  if app_running "$name"; then
-    if [ "$before" != "$after" ]; then echo "再起動: $name $before → $after"
-    else echo "再起動: $name $before のまま（更新は入らなかった）"; fi
-  else
-    echo "失敗: $name を起動し直せなかった（版は $after）"
+  ! app_running "$name"
+}
+
+handle_app() {  # 表示名 バンドルID 再起動してよいか(1/0)
+  local name="$1" id="$2" may="$3" before after i round
+  [ -d "/Applications/$name.app" ] || return
+  before=$(app_ver "$name")
+  if ! app_pending "$name" "$id"; then
+    if app_running "$name"; then echo "変化なし: $name $before（更新待ちなし）"
+    else echo "注意: $name $before は起動していないので、更新が出ているかは確かめていない"; fi
+    return
   fi
+  if [ "$may" != 1 ] || [ "$RESTART" != 1 ]; then echo "更新待ち: $name $before（再起動していない）"; return; fi
+  if ! app_running "$name"; then echo "更新待ち: $name $before（起動していないので触っていない）"; return; fi
+  # 起動し直した直後に次の版が届くことがある（12/9 Grok Bot: 1.9.0 で起動した36秒後に 1.10.0 が待機）。
+  # 起動後90秒は様子を見て、また更新待ちになったらもう一度入れる（最大3回）。
+  round=0
+  while app_pending "$name" "$id" && [ $round -lt 3 ]; do
+    round=$((round+1))
+    if ! app_quit_wait "$name" "$id"; then
+      echo "失敗: $name が終了しなかった（$(app_ver "$name") のまま・保存の確認画面が出ている可能性）"; return
+    fi
+    open -g -a "/Applications/$name.app" >/dev/null 2>&1
+    sleep 8
+    if ! app_running "$name"; then echo "失敗: $name を起動し直せなかった（版は $(app_ver "$name")）"; return; fi
+    i=0
+    while [ $i -lt 30 ] && ! app_pending "$name" "$id"; do sleep 3; i=$((i+1)); done
+  done
+  after=$(app_ver "$name")
+  if [ "$before" != "$after" ]; then echo "再起動: $name $before → $after"
+  else echo "再起動: $name $before のまま（更新は入らなかった）"; fi
+  if app_pending "$name" "$id"; then echo "更新待ち: $name $after（3回入れてもまだ次の更新が待っている）"; fi
 }
 
 handle_app "ChatGPT"     com.openai.codex               1

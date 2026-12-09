@@ -3,7 +3,7 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File ~/claude-dotfiles/scripts/ai_update.ps1 -NoRestart   … CLI更新だけ。アプリは「更新待ち」を報告するだけ
 # Mac 版は ai_update.sh。決まりは同じ（2026-11-12 深石さんと決めた）:
 #   ・agent-browser は 0.34.0 固定運用なので更新しない
-#   ・アプリを再起動するのは「起動中」かつ「更新待ち」のものだけ（無駄に落とさない）
+#   ・アプリを再起動するのは「起動中」かつ「更新待ち」のものだけ（無駄に落とさない）。起動していないアプリは、入れられるもの（Antigravity・Grok Bot）だけ入れて起動しない（2026-12-09〜）
 #   ・Claude デスクトップは定期実行そのものが中で動くので再起動しない
 #   ・claude remote-control は再起動しない（旧版のままなら報告するだけ）
 #   ・失敗した更新を別の方法でやり直さない
@@ -15,8 +15,8 @@
 #   画面のあるセッションにウィンドウも出る（同日実測）。そこでこのスクリプトは、囲いの中で呼ばれたと分かったら
 #   自分自身を WMI で起動し直し、終わるのを待って結果を表示する（-Inner が付いた方が本体）。
 #   アプリの更新待ちの見分け方（同日 nsk3090 で確認した置き場所）:
-#     Antigravity … %LOCALAPPDATA%\antigravity-updater\ のインストーラの版 > 入っている版
-#     Grok Bot    … %LOCALAPPDATA%\sand-updater\ のインストーラの版 > 入っている版
+#     Antigravity … %LOCALAPPDATA%\antigravity-updater\ のインストーラの版 > 入っている版（閉じても入らない→スクリプトが pending を実行する）
+#     Grok Bot    … %LOCALAPPDATA%\sand-updater\ のインストーラの版 > 入っている版（同上）
 #     Cursor      … %TEMP%\vscode-stable-user-x64-*\CodeSetup-stable-<版>.exe の版 > 入っている版
 #     ChatGPT（Codex アプリ・Store）と Claude デスクトップは見分ける方法が無い → 前回の版と比べて「更新」だけ報告する
 
@@ -136,18 +136,49 @@ function Pending-Cursor {
 
 # 2026-11-19: Antigravity が 2.31.2 → 2.33.0 とアプリ自身の更新で上がっていたのに、毎回「変化なし」としか出なかった。
 #   前回の実行の版を state.json に残し、変わっていれば「更新:」と出す（Report-Only と同じ考え方）。
-function Handle-App([string]$name, [string]$exe, [scriptblock]$getPending) {
+function Handle-App([string]$name, [string]$exe, [scriptblock]$getPending, [scriptblock]$getInstaller) {
   if (-not (Test-Path $exe)) { return }
   $prev = $State[$name]
   $now = Get-ExeVer $exe
   $selfUpdated = [bool]($prev -and $now -and ($prev -ne $now))
   if ($selfUpdated) { Say "更新: $name $prev → $now（アプリ自身が入れた・前回の実行から）" }
-  Restart-IfPending $name $exe $getPending $selfUpdated
+  Restart-IfPending $name $exe $getPending $selfUpdated $getInstaller
   $v = Get-ExeVer $exe
   if ($v) { $State[$name] = $v }
 }
 
-function Restart-IfPending([string]$name, [string]$exe, [scriptblock]$getPending, [bool]$selfUpdated) {
+# 2026-12-09: Antigravity は「ウィンドウを閉じる」だけでは更新が入らないと分かった（main.log。入るのはアプリの
+#   「再起動して更新」＝quitAndInstall の時だけで、pending\Antigravity-x64.exe を --updated 付きで実行していた）。
+#   そのため 12-09 は閉じて開き直しても 2.38.0 のまま、11-26〜12-05 は起動していないので 2.35.1 が10日入らなかった。
+#   electron-builder のアプリ（Antigravity・Grok Bot）は、アプリが自分で落とした pending のインストーラを
+#   署名（発行元）と update-info.json の sha512 を確かめてから、アプリと同じ引数＋無言（/S）で実行する。
+#   起動していなかったアプリは、入れるだけで起動しない。
+function Get-ElectronInstaller([string]$dir, [string]$signer) {  # 戻り値: @{ Path; Error }
+  $info = Join-Path $dir 'pending\update-info.json'
+  if (-not (Test-Path $info)) { return @{ Error = 'pending\update-info.json が無い' } }
+  try { $j = Get-Content $info -Raw -Encoding UTF8 | ConvertFrom-Json } catch { return @{ Error = 'update-info.json が読めない' } }
+  if ($j.isAdminRightsRequired) { return @{ Error = '管理者権限が要る更新' } }
+  $exe = Join-Path $dir ('pending\' + $j.fileName)
+  if (-not (Test-Path $exe)) { return @{ Error = "インストーラが無い（$($j.fileName)）" } }
+  $sig = Get-AuthenticodeSignature $exe
+  if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notlike "*O=$signer*") { return @{ Error = "署名が確かめられない（$($sig.Status)・$($sig.SignerCertificate.Subject)）" } }
+  $sha = [IO.File]::OpenRead($exe)
+  try { $hash = [Convert]::ToBase64String([Security.Cryptography.SHA512]::Create().ComputeHash($sha)) } finally { $sha.Dispose() }
+  if ($hash -ne $j.sha512) { return @{ Error = 'sha512 が update-info.json と合わない（ダウンロード途中の可能性）' } }
+  return @{ Path = $exe }
+}
+
+function Close-App([string]$exe) {  # ウィンドウを閉じて終了させる（強制終了はしない）。終わったら $true
+  for ($i = 0; $i -lt 40; $i++) {
+    $procs = Get-Running $exe
+    if ($procs.Count -eq 0) { return $true }
+    $procs | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { [void]$_.CloseMainWindow() }
+    Start-Sleep -Seconds 3
+  }
+  return ((Get-Running $exe).Count -eq 0)
+}
+
+function Restart-IfPending([string]$name, [string]$exe, [scriptblock]$getPending, [bool]$selfUpdated, [scriptblock]$getInstaller) {
   $before = Get-ExeVer $exe
   $pending = & $getPending
   if (-not $pending -or (To-Version $pending) -le (To-Version $before)) {
@@ -155,15 +186,35 @@ function Restart-IfPending([string]$name, [string]$exe, [scriptblock]$getPending
     return
   }
   if ($NoRestart) { Say "更新待ち: $name $before → $pending（再起動していない）"; return }
-  if ((Get-Running $exe).Count -eq 0) { Say "更新待ち: $name $before → $pending（起動していないので触っていない）"; return }
-  # ウィンドウを閉じて終了させる（強制終了はしない。強制終了だと更新が入らない）
-  for ($i = 0; $i -lt 40; $i++) {
-    $procs = Get-Running $exe
-    if ($procs.Count -eq 0) { break }
-    $procs | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { [void]$_.CloseMainWindow() }
+  $wasRunning = (Get-Running $exe).Count -gt 0
+
+  if ($getInstaller) {
+    # ---- electron-builder のアプリ: 自分でインストーラを実行する ----
+    $inst = & $getInstaller
+    if (-not $inst.Path) { Say "失敗: $name $before → $pending を入れられなかった（$($inst.Error)）"; return }
+    if ($wasRunning -and -not (Close-App $exe)) { Say "失敗: $name が終了しなかった（$before のまま・保存の確認画面かトレイ常駐の可能性）"; return }
     Start-Sleep -Seconds 3
+    try {
+      $p = Start-Process -FilePath $inst.Path -ArgumentList '--updated', '/S' -PassThru -ErrorAction Stop
+      if (-not $p.WaitForExit(300000)) { Say "失敗: $name のインストーラが5分たっても終わらなかった"; return }
+      $code = $p.ExitCode
+    } catch { Say "失敗: $name のインストーラを実行できなかった: $($_.Exception.Message)"; return }
+    Start-Sleep -Seconds 3
+    $after = Get-ExeVer $exe
+    if ($wasRunning) {
+      try { Start-Process -FilePath $exe -ErrorAction Stop } catch { Say "失敗: $name を起動し直せなかった（版は $after）: $($_.Exception.Message)"; return }
+      Start-Sleep -Seconds 10
+      if ((Get-Running $exe).Count -eq 0) { Say "失敗: $name を起動し直せなかった（版は $after）"; return }
+    }
+    if ((To-Version $after) -lt (To-Version $pending)) { Say "失敗: $name の更新が入らなかった（$before のまま・インストーラの終了コード $code）"; return }
+    if ($wasRunning) { Say "再起動: $name $before → $after（更新を入れて起動し直した）" }
+    else { Say "更新: $name $before → $after（更新待ちを入れた・起動していなかったので起動はしていない）" }
+    return
   }
-  if ((Get-Running $exe).Count -gt 0) { Say "失敗: $name が終了しなかった（$before のまま・保存の確認画面かトレイ常駐の可能性）"; return }
+
+  # ---- Cursor: 終了すると自分で更新を入れる ----
+  if (-not $wasRunning) { Say "更新待ち: $name $before → $pending（起動していないので触っていない）"; return }
+  if (-not (Close-App $exe)) { Say "失敗: $name が終了しなかった（$before のまま・保存の確認画面かトレイ常駐の可能性）"; return }
   # 更新の適用を待つ（最長180秒）
   for ($i = 0; $i -lt 60; $i++) {
     if ((To-Version (Get-ExeVer $exe)) -ge (To-Version $pending)) { break }
@@ -185,8 +236,8 @@ function Report-Only([string]$name, [string]$key, [string]$ver, [string]$note) {
   $State[$key] = $ver
 }
 
-Handle-App 'Antigravity' (Join-Path $LA 'Programs\antigravity\Antigravity.exe') { Pending-Electron (Join-Path $LA 'antigravity-updater') }
-Handle-App 'Grok Bot'    (Join-Path $LA 'Programs\Grok Bot\Grok Bot.exe')       { Pending-Electron (Join-Path $LA 'sand-updater') }
+Handle-App 'Antigravity' (Join-Path $LA 'Programs\antigravity\Antigravity.exe') { Pending-Electron (Join-Path $LA 'antigravity-updater') } { Get-ElectronInstaller (Join-Path $LA 'antigravity-updater') 'Google LLC' }
+Handle-App 'Grok Bot'    (Join-Path $LA 'Programs\Grok Bot\Grok Bot.exe')       { Pending-Electron (Join-Path $LA 'sand-updater') } { Get-ElectronInstaller (Join-Path $LA 'sand-updater') '"Anysphere, Inc."' }
 Handle-App 'Cursor'      (Join-Path $LA 'Programs\cursor\Cursor.exe')           { Pending-Cursor }
 
 $chatgpt = Get-AppxPackage -Name 'OpenAI.Codex' -ErrorAction SilentlyContinue | Select-Object -First 1

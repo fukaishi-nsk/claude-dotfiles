@@ -34,7 +34,7 @@ case "$provider" in
     grok_exe="$(first_exe "$HOME/.grok/bin/grok.exe" "$HOME/.grok/bin/grok")" \
       || { echo "no Grok CLI here (install it, or use the grok MCP)" >&2; exit 3; }
     limit "$grok_exe" --no-subagents --permission-mode plan \
-      --max-turns 40 --output-format json -p "$prompt" < /dev/null \
+      --max-turns "${GROK_MAX_TURNS:-40}" --output-format json -p "$prompt" < /dev/null \
       | "$(command -v python || command -v python3)" -I -X utf8 -c "import json,sys; d=json.load(sys.stdin); print(d.get('text') or d)"
     ;;
   gemini)

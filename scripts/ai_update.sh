@@ -6,6 +6,8 @@
 # 決まり（2026-11-12 深石さんと決めた）:
 #   ・agent-browser は 0.34.0 固定運用なので更新しない
 #   ・アプリを再起動するのは「起動中」かつ「更新待ちのプロセスがいる」ものだけ（無駄に落とさない）
+#   ・ただし ChatGPT は起動していなくても、裏で起動→更新を取り込む→閉じる（2026-12-09 深石さん「起動して更新させる」）
+#   ・HyperFrames は対象から外した（2026-12-09 深石さん「不要」）
 #   ・Claude デスクトップは定期実行そのものが中で動くので再起動しない（更新待ちを報告するだけ）
 #   ・claude remote-control はここでは再起動しない。旧版のままなら報告だけして、再起動は
 #     launchd/rc-restart-on-update（10分ごと・作業中でない時だけ）に任せる（2026-11-26〜）
@@ -81,7 +83,7 @@ echo "== アプリ =="
 app_ver() { defaults read "/Applications/$1.app/Contents/Info.plist" CFBundleShortVersionString 2>/dev/null; }
 # -a: macOS の pgrep は自分の親を結果から外す。定期実行は Claude デスクトップの中で動くので、
 #     -a が無いと Claude 本体が「起動していない」に見える（2026-12-09 実測）
-app_running() { pgrep -a -f "/Applications/$1.app/Contents/MacOS/" >/dev/null 2>&1; }
+app_running() { pgrep -a -f "^/Applications/$1.app/Contents/MacOS/" >/dev/null 2>&1; }
 app_pending() {  # 更新待ちのプロセス（Squirrel の ShipIt / Sparkle の Autoupdate）がいるか
   pgrep -f "ShipIt $2.ShipIt" >/dev/null 2>&1 || pgrep -f "Autoupdate $2 " >/dev/null 2>&1
 }
@@ -96,12 +98,26 @@ app_quit_wait() {  # アプリを終了させ、更新の適用が終わるま�
   ! app_running "$name"
 }
 
-handle_app() {  # 表示名 バンドルID 再起動してよいか(1/0)
-  local name="$1" id="$2" may="$3" before after i round
+wake_update() {  # 起動していないアプリを裏で起動→更新の確認と取り込みを待つ→終了（更新は終了時に入る）→元どおり閉じておく
+  local name="$1" id="$2" before="$3" after
+  open -g -a "/Applications/$name.app" >/dev/null 2>&1
+  sleep 90   # 起動時の更新確認とダウンロードを待つ（Sparkle は更新を「終了時に入れる」ので待機プロセスが見えないことがある）
+  if ! app_quit_wait "$name" "$id"; then
+    echo "失敗: $name を起動して更新を待ったが、終了しなかった（起動したまま・版は $(app_ver "$name")）"; return
+  fi
+  sleep 5
+  after=$(app_ver "$name")
+  if [ "$before" != "$after" ]; then echo "更新: $name $before → $after（起動して更新し、閉じた）"
+  else echo "変化なし: $name $before（起動して確かめた・更新なし・閉じた）"; fi
+}
+
+handle_app() {  # 表示名 バンドルID 再起動してよいか(1/0) [起動していなければ起動して更新するか(1/0)]
+  local name="$1" id="$2" may="$3" wake="${4:-0}" before after i round
   [ -d "/Applications/$name.app" ] || return
   before=$(app_ver "$name")
   if ! app_pending "$name" "$id"; then
     if app_running "$name"; then echo "変化なし: $name $before（更新待ちなし）"
+    elif [ "$wake" = 1 ] && [ "$RESTART" = 1 ]; then wake_update "$name" "$id" "$before"
     else echo "注意: $name $before は起動していないので、更新が出ているかは確かめていない"; fi
     return
   fi
@@ -127,10 +143,9 @@ handle_app() {  # 表示名 バンドルID 再起動してよいか(1/0)
   if app_pending "$name" "$id"; then echo "更新待ち: $name $after（3回入れてもまだ次の更新が待っている）"; fi
 }
 
-handle_app "ChatGPT"     com.openai.codex               1
+handle_app "ChatGPT"     com.openai.codex               1 1   # 起動していなくても起動して更新する（2026-12-09 深石さん）
 handle_app "Grok Bot"    com.anysphere.sand             1
 handle_app "Nani"        jp.kiok.nani                   1
 handle_app "Antigravity" com.google.antigravity         1
-handle_app "HyperFrames" dev.hyperframes.desktop        1
 handle_app "Claude"      com.anthropic.claudefordesktop 0
 exit 0

@@ -23,6 +23,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$USERPROFILE/claude-dotfile
 - CLI を最新にする: Claude Code（ネイティブ版・`claude update`）、Codex CLI（npm）
 - Antigravity・Grok Bot・Cursor のうち、**起動中で更新待ちのものだけ**をウィンドウを閉じて終了→更新の適用を待つ→起動し直す。アプリ自身が更新を入れていた時も、前回の実行から版が変わっていれば「更新:」と出す（2026-11-19〜）
 - Antigravity・Grok Bot は閉じるだけでは更新が入らない（2026-12-09 に Antigravity の main.log で確認）。そこで、アプリが自分でダウンロードした更新用インストーラ（pending）の署名と sha512 を確かめてから、アプリと同じ引数で無言で実行する。起動していなかったアプリも更新を入れるが、起動はしない（2026-12-09〜）
+- Cursor は起動している間しか更新を落とさないので、スクリプトが Cursor の更新サーバー（api2.cursor.sh）に最新版を聞き、新しければ公式の配布元（downloads.cursor.com）からインストーラを `~/.ai_update/cursor/` に落として、署名（Anysphere, Inc.）を確かめてから無言で入れる（2026-12-09 深石さん了承・同日 3.33.23 → 3.33.34 を実測）
 - CLI が起動できない・更新後に版が読めなくなった時は「失敗:」と出す（2026-11-19〜）
 - ChatGPT（Codex アプリ・Store）と Claude デスクトップは更新待ちを見分けられないので、前回から版が変わった時に「更新:」と出すだけ
 - 出力は1行1件。先頭の語が種別（更新 / 変化なし / 再起動 / 更新待ち / 注意 / 失敗）

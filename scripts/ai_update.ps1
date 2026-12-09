@@ -3,7 +3,7 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File ~/claude-dotfiles/scripts/ai_update.ps1 -NoRestart   … CLI更新だけ。アプリは「更新待ち」を報告するだけ
 # Mac 版は ai_update.sh。決まりは同じ（2026-11-12 深石さんと決めた）:
 #   ・agent-browser は 0.34.0 固定運用なので更新しない
-#   ・アプリを再起動するのは「起動中」かつ「更新待ち」のものだけ（無駄に落とさない）。起動していないアプリは、入れられるもの（Antigravity・Grok Bot）だけ入れて起動しない（2026-12-09〜）
+#   ・アプリを再起動するのは「起動中」かつ「更新待ち」のものだけ（無駄に落とさない）。起動していないアプリも更新を入れるが、起動はしない（Antigravity・Grok Bot・Cursor）（2026-12-09〜）
 #   ・Claude デスクトップは定期実行そのものが中で動くので再起動しない
 #   ・claude remote-control は再起動しない（旧版のままなら報告するだけ）
 #   ・失敗した更新を別の方法でやり直さない
@@ -17,7 +17,7 @@
 #   アプリの更新待ちの見分け方（同日 nsk3090 で確認した置き場所）:
 #     Antigravity … %LOCALAPPDATA%\antigravity-updater\ のインストーラの版 > 入っている版（閉じても入らない→スクリプトが pending を実行する）
 #     Grok Bot    … %LOCALAPPDATA%\sand-updater\ のインストーラの版 > 入っている版（同上）
-#     Cursor      … %TEMP%\vscode-stable-user-x64-*\CodeSetup-stable-<版>.exe の版 > 入っている版
+#     Cursor      … %TEMP%\vscode-stable-user-x64-*\CodeSetup-stable-<版>.exe の版、または更新サーバーの最新版 > 入っている版（2026-12-09〜 スクリプトが落として入れる）
 #     ChatGPT（Codex アプリ・Store）と Claude デスクトップは見分ける方法が無い → 前回の版と比べて「更新」だけ報告する
 
 param(
@@ -129,9 +129,51 @@ function Pending-Electron([string]$dir) {  # electron-builder の更新用イン
   Get-MaxVer @(Get-ChildItem -Path (Join-Path $dir 'installer.exe'), (Join-Path $dir 'pending\*.exe') -ErrorAction SilentlyContinue |
     ForEach-Object { Get-Ver $_.VersionInfo.ProductVersion })
 }
+# 2026-12-09: Cursor は起動している間しか更新を落とさないため、起動しない日が続くと 3.33.23 のまま
+#   （最新 3.33.34）なのに毎朝「更新待ちなし」と出ていた。Cursor 自身が使う更新の問い合わせ先
+#   （api2.cursor.sh・ログの updateURL）に最新版を聞き、新しければ公式の配布元（downloads.cursor.com）から
+#   インストーラを ~/.ai_update/cursor/ に落とし、署名（Anysphere, Inc.）を確かめて無言で入れる（深石さん了承済み）。
+$script:CursorLatest = $null
+function Get-CursorLatest {  # @{ Version; Url } か $null
+  if ($script:CursorLatest) { return $script:CursorLatest }
+  try {
+    $prod = Get-Content (Join-Path $LA 'Programs\cursor\resources\app\product.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop `
+      -Uri "https://api2.cursor.sh/updates/api/update/win32-x64-user/cursor/$($prod.version)/$($prod.commit)/stable"
+    if ($r.StatusCode -ne 200 -or -not $r.Content) { return $null }   # 新しい版が無い時は 204
+    $j = $r.Content | ConvertFrom-Json
+    if ($j.version -and $j.url -like 'https://downloads.cursor.com/*') { $script:CursorLatest = @{ Version = [string]$j.version; Url = [string]$j.url } }
+  } catch {}
+  return $script:CursorLatest
+}
 function Pending-Cursor {
-  Get-MaxVer @(Get-ChildItem -Path (Join-Path $env:TEMP 'vscode-stable-user-x64-*\CodeSetup-stable-*.exe') -ErrorAction SilentlyContinue |
+  $vers = @(Get-ChildItem -Path (Join-Path $env:TEMP 'vscode-stable-user-x64-*\CodeSetup-stable-*.exe') -ErrorAction SilentlyContinue |
     ForEach-Object { Get-Ver $_.Name })
+  $latest = Get-CursorLatest
+  if ($latest) { $vers += $latest.Version }
+  Get-MaxVer $vers
+}
+function Get-CursorInstaller {  # 戻り値: @{ Path; Args; Error }
+  $latest = Get-CursorLatest
+  if (-not $latest) { return @{ Error = '最新版を問い合わせられなかった（api2.cursor.sh）' } }
+  $dir = Join-Path $WorkDir 'cursor'
+  New-Item -ItemType Directory -Force -Path $dir | Out-Null
+  $exe = Join-Path $dir ("CursorUserSetup-x64-{0}.exe" -f $latest.Version)
+  Get-ChildItem $dir -Filter 'CursorUserSetup-*.exe' -ErrorAction SilentlyContinue | Where-Object { $_.FullName -ne $exe } | Remove-Item -ErrorAction SilentlyContinue
+  if (-not (Test-Path $exe)) {
+    $tmp = "$exe.part"
+    try {
+      $ProgressPreference = 'SilentlyContinue'
+      Invoke-WebRequest -UseBasicParsing -TimeoutSec 600 -Uri $latest.Url -OutFile $tmp -ErrorAction Stop
+      Move-Item -Force $tmp $exe
+    } catch { Remove-Item $tmp -ErrorAction SilentlyContinue; return @{ Error = "ダウンロードできなかった: $($_.Exception.Message)" } }
+  }
+  $sig = Get-AuthenticodeSignature $exe
+  if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notlike '*O="Anysphere, Inc."*') {
+    Remove-Item $exe -ErrorAction SilentlyContinue
+    return @{ Error = "署名が確かめられない（$($sig.Status)・$($sig.SignerCertificate.Subject)）" }
+  }
+  return @{ Path = $exe; Args = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/MERGETASKS=!runcode') }
 }
 
 # 2026-11-19: Antigravity が 2.31.2 → 2.33.0 とアプリ自身の更新で上がっていたのに、毎回「変化なし」としか出なかった。
@@ -165,7 +207,7 @@ function Get-ElectronInstaller([string]$dir, [string]$signer) {  # 戻り値: @{
   $sha = [IO.File]::OpenRead($exe)
   try { $hash = [Convert]::ToBase64String([Security.Cryptography.SHA512]::Create().ComputeHash($sha)) } finally { $sha.Dispose() }
   if ($hash -ne $j.sha512) { return @{ Error = 'sha512 が update-info.json と合わない（ダウンロード途中の可能性）' } }
-  return @{ Path = $exe }
+  return @{ Path = $exe; Args = @('--updated', '/S') }
 }
 
 function Close-App([string]$exe) {  # ウィンドウを閉じて終了させる（強制終了はしない）。終わったら $true
@@ -189,13 +231,13 @@ function Restart-IfPending([string]$name, [string]$exe, [scriptblock]$getPending
   $wasRunning = (Get-Running $exe).Count -gt 0
 
   if ($getInstaller) {
-    # ---- electron-builder のアプリ: 自分でインストーラを実行する ----
+    # ---- Antigravity・Grok Bot・Cursor: 自分でインストーラを実行する ----
     $inst = & $getInstaller
     if (-not $inst.Path) { Say "失敗: $name $before → $pending を入れられなかった（$($inst.Error)）"; return }
     if ($wasRunning -and -not (Close-App $exe)) { Say "失敗: $name が終了しなかった（$before のまま・保存の確認画面かトレイ常駐の可能性）"; return }
     Start-Sleep -Seconds 3
     try {
-      $p = Start-Process -FilePath $inst.Path -ArgumentList '--updated', '/S' -PassThru -ErrorAction Stop
+      $p = Start-Process -FilePath $inst.Path -ArgumentList $inst.Args -PassThru -ErrorAction Stop
       if (-not $p.WaitForExit(300000)) { Say "失敗: $name のインストーラが5分たっても終わらなかった"; return }
       $code = $p.ExitCode
     } catch { Say "失敗: $name のインストーラを実行できなかった: $($_.Exception.Message)"; return }
@@ -238,7 +280,7 @@ function Report-Only([string]$name, [string]$key, [string]$ver, [string]$note) {
 
 Handle-App 'Antigravity' (Join-Path $LA 'Programs\antigravity\Antigravity.exe') { Pending-Electron (Join-Path $LA 'antigravity-updater') } { Get-ElectronInstaller (Join-Path $LA 'antigravity-updater') 'Google LLC' }
 Handle-App 'Grok Bot'    (Join-Path $LA 'Programs\Grok Bot\Grok Bot.exe')       { Pending-Electron (Join-Path $LA 'sand-updater') } { Get-ElectronInstaller (Join-Path $LA 'sand-updater') '"Anysphere, Inc."' }
-Handle-App 'Cursor'      (Join-Path $LA 'Programs\cursor\Cursor.exe')           { Pending-Cursor }
+Handle-App 'Cursor'      (Join-Path $LA 'Programs\cursor\Cursor.exe')           { Pending-Cursor } { Get-CursorInstaller }
 
 $chatgpt = Get-AppxPackage -Name 'OpenAI.Codex' -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($chatgpt) { Report-Only 'ChatGPT（Codex アプリ）' 'OpenAI.Codex' ([string]$chatgpt.Version) 'Store が更新・更新待ちは見分けられない' }

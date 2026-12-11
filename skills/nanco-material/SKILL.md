@@ -155,6 +155,13 @@ description: nanco顧客向けの紹介資料（Figma Slides）を、オンラ�
 ## アプリの画面をシミュレーターで撮る（2026-11-04 和嶋さま資料で確立）
 
 - 場所: Mac mini（Tailscale `fukaishi_macmini@100.110.187.46`）の iPhone 17 シミュレーター（iOS 26.5・UDID `3B476E7C-A458-4100-BBB2-12231F636F4B`）。nanco 1.11.1 の本番向けビルドは `~/nanco_dd/Build/Products/Debug-production-iphonesimulator/Runner.app`。Xcode 27 は Simulator.app が無く、画面は `DeviceHub.app`（Xcode.app/Contents/Applications）。iOS 27 では nanco が起動直後に落ちる
+- **2026-12-11〜 シミュレーターの nanco は 1.14.1**（Mac mini から GitLab に入れるようになり、本番と同じ版を組み立てて入れた。下の 11/11 の「アップデートのお願い」と Info.plist の回避は、1.14.1 では要らなかった）
+  - GitLab: Mac mini の `~/.ssh/id_gitlab_ed25519`（`~/.ssh/config` の Host gitlab.com）を、深石さんの GitLab アカウントに鍵「fukaishi_macmini」で登録済み。`ssh -T git@gitlab.com` で確かめられる
+  - 組み立て: 新しい版は `~/src/nanco-flutter-<版>` に別に取り出す（元の `~/src/nanco-flutter` は 1.11.1・手元の変更あり＝触らない）。`./dbin/configure-firebase-production.sh` → `fvm flutter pub get` → `./dbin/codegen.sh` → `fvm flutter build ios --simulator --debug --flavor production -t lib/main_production.dart --dart-define-from-file env-production.json`（コード生成と設定ファイルの準備のため1回流す。出来たアプリは x86_64 だけで、このシミュレーターに入らない）→ `ios/` で `xcodebuild -workspace Runner.xcworkspace -scheme production -configuration Debug-production -sdk iphonesimulator -destination "generic/platform=iOS Simulator" -derivedDataPath ~/nanco_dd<版> ARCHS=arm64 EXCLUDED_ARCHS=i386 ONLY_ACTIVE_ARCH=NO build`
+  - ブラザーのラベルプリンターの部品（BRLMPrinterKit・BROTHERSDK）は実機専用でリンクで止まる。身代わり `~/brother_sim_stub_fat/libBrotherSimStub.a`（arm64＋x86_64）をつなぐ1行を、`ios/Pods/Target Support Files/` の `another_brother/another_brother.debug.xcconfig` と、`Pods-Runner/Pods-Runner.debug.xcconfig`（アプリ本体は Flutter/Debug.xcconfig 経由でこちらを読む）・`.debug-staging`・`.debug-production` に足す（`OTHER_LDFLAGS[sdk=iphonesimulator*] = …`。Pods-Runner 側は元の OTHER_LDFLAGS から `-framework "BRLMPrinterKit"` を抜いたもの）。`pod install` で消えるので、そのあとは足し直す
+  - **ログイン前の画面を撮るときは、別のシミュレーター（iPhone 17 Pro `55BC9754-…`・日本語に設定済み）に同じアプリを入れる**。iPhone 17 のログインを消さない。招待リンクは `xcrun simctl openurl <UDID> "https://app.nanco.io/join?code=…"` でアプリの参加画面が開く
+  - シミュレーターのアカウント（やまだ）はサンプル商店で「編集者」。管理者だけの画面（メンバーの「メールで招待」「コードで招待」）を撮るときは、ブラウザ版のサンプル商店で一時的に「管理者」にし、アプリを起動し直してから撮り、撮り終わったら「編集者」に戻す（戻ったことを読み込み直して確かめる）
+  - 1.14.1 で変わった所（12/11 に確かめた）: ホームに「メンバー招待」は無く、招待は「マイページ」→「メンバー」の上の「メールで招待」「コードで招待」（管理者のみ）。ログインは「ログイン」→ メール →「続ける」→ パスワード。最初の画面に「招待コード・QRで参加する」。招待リンクを開くと「チームに参加しましょう！」→「続ける」→ メールの画面
 - ⚠️ **2026-11-11 時点、このシミュレーターの nanco 1.11.1 は起動すると「アップデートのお願い」の画面で止まり、先へ進めない**（「再読み込み」でも変わらない。App Store の本番は 1.12.0）。Mac mini の手元のソースは 1.11.1 のままで、GitLab に繋がらないので新しい版をビルドできない。実機の iPhone 12（nanco's iPhone・本番 nanco 1.12.0）は `xcrun devicectl device process launch --device <UDID> io.nanco.nanco` と `capture screenshot` で開けて撮れるが、本番アプリは未ログインだった（ログインは深石さんに頼む）
   - **回避できた（2026-11-11・深石さんの許可を得て実施）**: 判定は「アプリの版」と Firebase Remote Config の `minVersion` の比較（`lib/state/firebase/maintenance_provider.dart`）。ビルドを作業フォルダに写し、写しの Info.plist の `CFBundleShortVersionString` だけを 1.12.0 に書き換えて `xcrun simctl install` → `launch` したら通り、ログインも残っていた（元のビルドとソースは触らない。中身は 1.11.1 のまま）。この操作は最初、権限の判定で止められた → 深石さんに一言断ってから実行する
   - シミュレーターのアカウント（fukaishi+invite1104c）は、Web の「設定→メンバー→コードで招待」で出したコードを、アプリの「マイページ→ワークスペース→招待コードで参加」に入れて「サンプル商店」に入れた（表示名は 20 文字まで。メールアドレスのままだと超えるので「やまだ」にした）。使い終わったコードは Web の「再発行」で無効にする
@@ -214,6 +221,14 @@ w.write(open(out,"wb")); os.remove(tmp)
 - [ ] PDFのリンク注釈が文字の位置に合っている（描き戻して確認）
 
 ## 添削ログ（指摘を受けたら下に足す）
+
+### 2026-12-11 メンバー招待の手順（スカイマーク 山下さま・「社内貸与のスマホとiPadにアプリを入れる方法を」への回答・8頁・判定待ち）
+- 返信案を出したら「リンク踏んで確認した？」→ ストアのリンクは HTTP の応答だけで確かめていた。**資料・メールに入れるリンクは、ブラウザで実際に開いて中身まで見る**
+- 「みんなが同じwsに入らなきゃだから、招待の方法も教えないと」→ アプリの入れ方だけ聞かれても、**複数人で使う相手には、招待する側（管理者）と招待される側（メンバー）の両方の手順を入れる**
+- 作る途中で「パソコンではなくブラウザ版と書いて」→ **Web の操作は「パソコン」と書かず「ブラウザ版」と呼ぶ**（札は「ブラウザ版で操作」）。スマホでも Web は開けるので、端末ではなく使う版で呼ぶ、と読める ※解釈
+- 同じく「最初に簡単なステップほしい」→ 表紙の7枚の目次を「かんたん3ステップ」（STEP1 管理者がブラウザ版から招待する → STEP2 メンバーがスマホアプリを入れる → STEP3 参加してログインする）に組み直し、各ステップの下に詳しい頁番号を並べた。**手順が多い資料は、表紙で全体を3つほどのステップに束ねてから、詳しい頁へ案内する**
+- アプリの画面は、本番と同じ 1.14.1 を Mac mini で組み立てて撮り直した（11/4 の資料の画面は、ホームの「管理」→「メンバー招待」など今の版と違っていた）。**流用する画面は、今の版で同じかを確かめてから使う**。確かめられなかった画面（招待メール・ブラウザの登録画面）は 11/4 のものを使い、報告で伝えた
+- Figma https://www.figma.com/slides/XTvK0U3t0XGLSIbLQTxtrX ／PDF `カスタマー/スカイマーク株式会社/01_File_to/nancoにみんなで参加する方法_スカイマーク株式会社様_261211.pdf`／作業 `03_Design/261211_メンバー招待の手順/`
 
 ### 2026-11-26 拠点ごとの編集の分け方（プラユスフィール 小岸さま・11/24「別拠点の内容を見えないようにしたい／「選んだものだけ見せる」の挙動」への回答・4頁・判定待ち）
 - 構成案（表紙／「表示」で選べるもの／グループを作る／別拠点を閲覧のみにする／編集者からの見え方）に「開発中はメールに書けばよい。資料の準備だけしといて」→ **開発中の機能（フォルダを見えなくする＝NANCO-3256）は資料に書かず、送付メールで触れる**。資料は今の仕様だけで作る。「準備だけ」なので、共有フォルダへのコピー・Slack・Linear への貼り付けはしていない

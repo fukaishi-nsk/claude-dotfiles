@@ -1,6 +1,6 @@
 ---
 name: nanco-invoice-renewal-notice
-description: 毎月1日、Linear NANCO-CRM のラベル「請求書払い」の会社のうち、翌月に契約が終わる会社について「年払い更新案内メール」のイシューを nanco チームに起票する（期日＝契約終了日の1ヶ月前）。Slack #log_fukaishi に報告。Mac mini で動かす（無人）
+description: 毎月1日、Linear NANCO-CRM のラベル「請求書払い」の会社のうち、翌月に契約が終わる会社について「年払い更新案内メール」のイシューを nanco チームに起票する（期日＝契約終了日の1ヶ月前）。Slack #log_fukaishi に報告。クラウドの定期タスク（trig_01KL5RS5F4dGTJPjuozjMr7q）で動かす（無人）
 ---
 
 # 請求書払いのお客さま：契約終了1ヶ月前の更新案内を起票する（毎月1日）
@@ -20,6 +20,8 @@ description: 毎月1日、Linear NANCO-CRM のラベル「請求書払い」の�
 - 対象の会社は、NANCO-CRM のイシューにラベル「請求書払い」を付け、本文の「## nanco利用状況」に `* 契約終了日: YYYY-MM-DD` の行を書いて管理する（2026-12-15 開始時点：パブロフ CRM-18 2027-12-15／ミヤガワ CRM-21 2027-01-10／吟優舎 CRM-89 2027-10-31）
 
 ## いつ
+
+- 登録先: **クラウドの定期タスク** `trig_01KL5RS5F4dGTJPjuozjMr7q`（2026-12-15 登録・深石さん「クラウドで登録」）。依頼文にこの手順書の写しが入っているので、**この手順書を直したら、定期タスクの依頼文も直す**（update_trigger）。コネクタ（Linear・Slack）は https://claude.ai/code/routines/trig_01KL5RS5F4dGTJPjuozjMr7q で付ける
 
 - 実行: **毎月1日 10:07**（cron `7 10 1 * *`・日本時間）
 - 1日に動けなかったときは、気づいた日に同じ手順で動いてよい（重複の確認があるので二重には起票しない）

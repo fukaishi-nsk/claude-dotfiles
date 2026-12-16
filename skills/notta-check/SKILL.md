@@ -62,6 +62,7 @@ description: 会議の文字起こし（Notta）の確認・回収方法。「�
    - ⚠️ 元ファイルの削除（rm）は権限確認で止まることがある（2026-10-22）。その時は `cp -p` → `cmp` で一致確認 → コピーで済ませ、Notta_Inboxに元が残ったことを深石さんに伝える
 6. **移したら案件のSlackチャンネルに置き場所を投稿する**（2026-10-22 深石さん指示・事前承認済み。「文字起こしどこ？」と毎回聞かれるため）
    - 投稿先は案件チャンネル（チャンネル名は案件番号で `slack_search_channels`。同じ案件で複数あれば、メンバーが普段質問しているほう）
+   - ⚠️ 外部の人がいる Slack Connect チャンネル（例: 千葉大e の #2605_千葉大eラーニン・井上さん在籍）には MCP から送信できない（2026-12-16「mcp_not_allowed_in_external」）。`slack_send_message_draft` で同じ文面を下書きにし、深石さんに送ってもらう
    - ⚠️ **投稿の形（2026-10-22 深石さん指示）**：「こういうのは書いても読まれない」「スレッドにしないで、埋もれるから」→ **チャンネル直下（thread_tsなし）に、文字起こしのDriveリンクを直接貼る。前置き・置き場所のパス・canvasの案内は書かない**。文面は「◯/◯ ◯◯の文字起こし」＋改行＋リンクだけ（複数あれば同じ形で並べる）。悪い例＝「canvasにまとめました…あわせて…→ `共有ドライブ nsketch/…`」（https://nsketchinc.slack.com/archives/C0C5LJRL7DX/p1792628464352019 ）
    - リンクはDrive MCPの `search_files`（`title contains '<ファイル名の一部>'`）で取る。⚠Notta_Inbox側の元ファイルも同名でヒットするので、**owner欄が無い（＝共有ドライブ）方・parentIdがNotta_Inbox（`1GKIiPsh_…`）でない方**の viewUrl を使う（末尾の `?usp=drivesdk` は外してよい）
    - ⚠️ `cp -p` でコピーしたファイルに `xattr -p 'com.google.drivefs.item-id#S'` を当てると、**コピー元（Notta_Inbox側）のIDが返る**（2026-11-17 島津第1回で実測。コピーの数分後に取り直しても同じID。Drive上のコピー先は別IDだった）。コピー先のリンクは xattr でなく、必ず上の `search_files` で取る

@@ -7,7 +7,8 @@ description: Gmailメールの添付ファイルをagent-browserで自動ダウ�
 
 ## 前提
 
-- Gmailコネクタ（MCP）には添付ダウンロード機能が**ない**（get_messageで添付メタデータまで）。回収はagent-browserで行う
+- **2026-12-16〜 まず Gmail コネクタの `download_gmail_attachment` を使う**（messageId＋ファイル名を渡す・12MB まで）。ファイルは tool-results に保存されるので、cp で案件フォルダへ移し、手順5の実体検証をする（12/16 タムラの CSV 3つ＋PDF 1つで実証。サイズは Drive に同期されたファイルとも一致）。これが使えない時・12MB を超える時だけ、下の agent-browser の手順を使う
+- （旧）Gmailコネクタ（MCP）には添付ダウンロード機能が**ない**（get_messageで添付メタデータまで）。回収はagent-browserで行う
 - agent-browserはHomebrew導入済み・全プロジェクト共通（v0.34.0固定運用・Mac側2026-08-13動作確認済み）。このセッションで初めて使うなら先に `agent-browser skills get core` を読む
 - ⚠️ 専用永続プロファイル `--profile "$HOME/.agent-browser/profiles/gmail"` を**全コマンドに毎回**付ける（Mac/Windows共通・2026-09-07〜。付け忘れると別セッションのabout:blankに飛び「Access is denied」でハマる）
 - 🚫 旧Mac方式 `--profile Default`（実Chromeプロファイルのテンポラリコピー起動）は**使わない**。コピー側と実Chromeが同じGoogleセッションCookieを持ち、コピー起動の1〜5分後に実Chromeのログインが失効する（2026-09-07に「Chromeで再ログインさせられる」の原因として特定。9/7は再ログイン5回すべてがこれ）。`~/.agent-browser/config.json` に `"profile"` の既定値も書かない

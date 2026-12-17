@@ -18,8 +18,8 @@ description: Vercel などで main への push が本番になるサイトで、
 | GitHub の時刻指定（schedule）1本目 | 0:00 | **4:38**（約4時間半遅れ） |
 | GitHub の時刻指定 2本目（予備） | 0:30 | **4:50** |
 
-- 12/16 の予行演習でも、時刻指定は「1回きり」も「5分おき」も、約2時間見ていた間に一度も動かなかった（たぶん同じ遅れ）。
-- GitHub の公式も、時刻指定は混雑時に遅れる・飛ばされることがあると書いている。**時刻ちょうどが要る公開は、時刻指定だけに任せない。**
+- 12/16 の予行演習でも、時刻指定は「1回きり」も「5分おき」も、約2時間見ていた間に一度も動かなかった（同じ遅れが原因と推定・未確認）。
+- **時刻ちょうどが要る公開は、時刻指定だけに任せない。**（混雑時に遅れる・飛ばされることがあるという GitHub の公式の記載は、このとき原文を開いて確かめていない）
 - 依頼が「◯日に公開」で時刻の指定が無いなら、時刻指定だけでも間に合った可能性はある。それでも、Mac mini から起動する形を主にする（何時に出るか言えるため）。
 
 ## 手順
@@ -35,7 +35,7 @@ description: Vercel などで main への push が本番になるサイトで、
 - SSH: `ssh fukaishi_macmini@100.110.187.46`（Tailscale）。Mac mini は眠らない設定（sleep 0）。
 - スクリプト `~/bin/<名前>.sh`: `PATH=/opt/homebrew/bin:...` を通す → 引数なしなら対象の日（JST）以外は何もしない → PR が OPEN か確認 → `gh workflow run <ワークフロー>.yml -R <owner/repo> --ref main -f pr=<番号>`、失敗したら1分おきに3回まで → `~/Library/Logs/<名前>/` にログ。引数で PR 番号を渡すとテスト用に動く。
 - plist `~/Library/LaunchAgents/jp.nsketch.<名前>.plist`: `StartCalendarInterval` に Month/Day/Hour/Minute。`launchctl bootstrap gui/$(id -u) <plist>` で読み込み、`launchctl print gui/$(id -u)/<Label>` で時刻を確かめる。
-- ⚠ **gh のログインは、SSH から見ると「token is invalid」と出るが、画面側（ログイン中のユーザー＝launchd が動く側）では有効なことがある**（キーチェーンが SSH から開けないため）。SSH で無効と出ても、すぐ深石さんに再ログインを頼まない。Mac mini の Claude（画面側）で `gh auth status` を確かめる。
+- ⚠ **gh のログインは、SSH から見ると「token is invalid」と出るが、画面側（ログイン中のユーザー＝launchd が動く側）では有効なことがある**（理由はキーチェーンを SSH から開けないためと推定・未確認）。SSH で無効と出ても、すぐ深石さんに再ログインを頼まない。Mac mini の Claude（画面側）で `gh auth status` を確かめる。
 
 ### 3. 予行演習（必ずやる）
 - テスト用のブランチ（例 `rehearsal/base`）向けにテスト PR を作り、本番（main）に影響しない形で、**Mac mini のスクリプトに PR 番号を渡して**マージさせる。マージ先が main でないことを実行前に確かめる。

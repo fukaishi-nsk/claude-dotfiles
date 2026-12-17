@@ -16,9 +16,21 @@
 
 出力の最初の行に「確かめた時刻」（このPCの時計）を出す。報告にはこの時刻とメッセージIDを書く。
 認証は gmail_draft.py と同じ ~/.config/claude-gmail/token.json（gmail.readonly を含む）を使う。
+
+送信／受信の見分け方（2026-12-17 直し）:
+  nanco のお客さまのメールは support@nanco.io の Google グループを通って届く。
+  そのとき From は「'◯◯' via nancoカスタマーサポート" <support@nanco.io>」に書き換わり、
+  support@ が自分の送信元（sendAs）でもあるため、Gmail は SENT ラベルを付ける。
+  SENT だけで判定すると、お客さまの返事を「送信」と数えて見落とす
+  （12/17 ミヤガワ 1a281c94b6ec561a で実発生）。
+  そこで、グループ経由のメール（X-Original-Sender / X-Original-From がある）は、
+  本当の送り主が自分の送信元アドレス（sendAs 一覧）のどれかなら「送信」、それ以外は「受信」とする。
+  グループ経由でないメールは、今までどおり SENT ラベルで判定する。
+  表示の送り主も、グループ経由なら本当の送り主（X-Original-From）を出す。
 """
 import argparse
 import datetime as dt
+import email.utils
 import importlib.util
 import os
 import sys
@@ -41,6 +53,31 @@ def header(msg, name):
     return ""
 
 
+def own_addresses(svc):
+    """自分の送信元アドレス（sendAs 一覧＋アカウント本体）を小文字で返す。"""
+    addrs = {svc.users().getProfile(userId="me").execute()["emailAddress"].lower()}
+    for s in svc.users().settings().sendAs().list(userId="me").execute().get("sendAs", []):
+        addrs.add(s["sendAsEmail"].lower())
+    return addrs
+
+
+def original_sender(msg):
+    """Google グループ経由なら本当の送り主 (表示用の文字列, アドレス) を返す。経由でなければ None。"""
+    orig_from = header(msg, "X-Original-From")
+    orig_sender = header(msg, "X-Original-Sender")
+    if not orig_from and not orig_sender:
+        return None
+    addr = email.utils.parseaddr(orig_from)[1] or email.utils.parseaddr(orig_sender)[1]
+    return (orig_from or orig_sender), addr.lower()
+
+
+def is_mine(msg, mine):
+    orig = original_sender(msg)
+    if orig:
+        return orig[1] in mine
+    return "SENT" in msg.get("labelIds", [])
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("thread_id")
@@ -54,17 +91,19 @@ def main():
     svc = gmail_service()
     th = svc.users().threads().get(
         userId="me", id=a.thread_id, format="metadata",
-        metadataHeaders=["From", "Subject", "Date"],
+        metadataHeaders=["From", "Subject", "Date", "X-Original-From", "X-Original-Sender"],
     ).execute()
+    mine = own_addresses(svc)
     msgs = th.get("messages", [])
     msgs.sort(key=lambda m: int(m.get("internalDate", "0")))
     print(f"スレッド: {a.thread_id}（全{len(msgs)}通）件名: {header(msgs[0], 'Subject') if msgs else ''}")
 
     def line(m):
         t = dt.datetime.fromtimestamp(int(m["internalDate"]) / 1000, JST).strftime("%m/%d %H:%M")
-        labels = m.get("labelIds", [])
-        kind = "送信" if "SENT" in labels else "受信"
-        return f"  {t}  {kind}  {header(m, 'From')}  id={m['id']}  {m.get('snippet', '')[:60]}"
+        kind = "送信" if is_mine(m, mine) else "受信"
+        orig = original_sender(m)
+        who = f"{orig[0]}（support@ などのグループ経由）" if orig else header(m, "From")
+        return f"  {t}  {kind}  {who}  id={m['id']}  {m.get('snippet', '')[:60]}"
 
     print(f"最後の{min(a.n, len(msgs))}通（古い→新しい）:")
     for m in msgs[-a.n:]:
@@ -76,7 +115,7 @@ def main():
             print(f"結果: 指定のメッセージ {a.after} がこのスレッドにありません")
             sys.exit(2)
         later = msgs[ids.index(a.after) + 1:]
-        incoming = [m for m in later if "SENT" not in m.get("labelIds", [])]
+        incoming = [m for m in later if not is_mine(m, mine)]
         if incoming:
             print(f"結果: {a.after} の後に、相手からのメッセージが {len(incoming)} 通あります")
             for m in incoming:

@@ -69,6 +69,18 @@ for skill_dir in "$DOTFILES_DIR/skills"/*/; do
   fi
 done
 
+# 昼会の手順だけを Cursor・Gemini・Antigravity にも共有する。既存の独自設定は置き換えない。
+for skills_dir in "$HOME/.cursor/skills" "$HOME/.gemini/skills" "$HOME/.gemini/antigravity/skills"; do
+  [ -d "$skills_dir" ] || continue
+  dest="$skills_dir/nsketch-noon"
+  src="$DOTFILES_DIR/skills/nsketch-noon"
+  if [ ! -e "$dest" ] && [ ! -L "$dest" ]; then
+    link_file "$src" "$dest"
+  elif ! [ "$dest" -ef "$src" ]; then
+    echo "  ⚠️  既存の昼会スキルを保持しました $dest"
+  fi
+done
+
 # scheduled-tasks/ 配下は「実ファイルコピー」で同期する（定期実行タスクの手順書）
 # 🚫 symlink は禁止（2026-09-07 に方式変更）。理由:
 #    Claude デスクトップアプリのスケジューラが symlink の SKILL.md を
@@ -117,7 +129,7 @@ done
 # ※ 全スキルは共有しない（Claude専用スキルがCodexのskillsコンテキスト予算を圧迫するため）
 # ※ symlinkはCodexがスキルとして認識しないため実ファイルコピー（2026-08-10 codex execで検証済み）
 #    → 正本（skills/配下）を編集したら setup.sh を再実行してコピーを更新すること
-CODEX_SHARED_SKILLS=(notta-check email-draft anezaki-ai-request)
+CODEX_SHARED_SKILLS=(notta-check email-draft anezaki-ai-request nsketch-noon)
 if [ -d "$HOME/.codex" ]; then
   mkdir -p "$HOME/.codex/skills"
   for skill_name in "${CODEX_SHARED_SKILLS[@]}"; do

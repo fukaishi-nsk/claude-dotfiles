@@ -38,6 +38,9 @@
 - Claude Code では settings.json の allow にこのスクリプトだけを許可してある（`git add && git commit && git push` をつなげると自動の確認で止められたため）。Codex は許可の仕組みが別で、push はネットワークを使うので、サンドボックス内で失敗したらサンドボックス外の実行（承認）で回す
 - 編集の前にも `git pull` で他のPCの変更を取り込む。`codex/AGENTS.md` を直したら、push のあと `~/claude-dotfiles/setup.sh` で `~/.codex/AGENTS.md` へコピーし直す
 
+## N昼会
+- **N昼会・昼会の準備や朝会での開催判断**は `~/claude-dotfiles/skills/nsketch-noon/SKILL.md` を読む。必要なイシューだけをNotionの「YYMMDD N昼会」にまとめ、判断・残作業・連絡まで確認する。
+
 ## 姉崎さんの宿題が止まった時（Claude Code と共通 / 2026-12-17 共有）
 - 「姉崎がやらない」「姉崎のチェック待ち」「姉崎のAIに頼んで」「仕組みで動かして」と言われたら、スキル `anezaki-ai-request`（`~/.codex/skills/anezaki-ai-request/SKILL.md`・正本は `~/claude-dotfiles/skills/anezaki-ai-request/SKILL.md`）を最初から最後まで読んでから動く
 - 中身は、深石さんの事情（DM・朝会の催促は効かない）、Linear の札「自動で立ち上げ」と「判断の窓口」の仕組み、締切を日付と時刻で書くこと、成功例（12/3 島津）と止まった例（12/14〜15 GRID）。経緯や気持ちを深石さんに聞き直さない。DM・朝会での催促を代案に出さない

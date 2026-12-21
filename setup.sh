@@ -81,6 +81,18 @@ for skills_dir in "$HOME/.cursor/skills" "$HOME/.gemini/skills" "$HOME/.gemini/a
   fi
 done
 
+# 会議確認スキルをCursorとAntigravityのユーザー用ディレクトリでも共有する。
+for skills_dir in "$HOME/.cursor/skills" "$HOME/.gemini/config/skills"; do
+  [ -d "$skills_dir" ] || continue
+  dest="$skills_dir/notta-check"
+  src="$DOTFILES_DIR/skills/notta-check"
+  if [ ! -e "$dest" ] && [ ! -L "$dest" ]; then
+    link_file "$src" "$dest"
+  elif ! [ "$dest" -ef "$src" ]; then
+    echo "  ⚠️  既存の会議確認スキルを保持しました $dest"
+  fi
+done
+
 # scheduled-tasks/ 配下は「実ファイルコピー」で同期する（定期実行タスクの手順書）
 # 🚫 symlink は禁止（2026-09-07 に方式変更）。理由:
 #    Claude デスクトップアプリのスケジューラが symlink の SKILL.md を

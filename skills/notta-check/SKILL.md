@@ -1,28 +1,24 @@
 ---
 name: notta-check
-description: Google Meet・Rimo・Nottaの会議の文字起こしを確認・回収する。「会議終わった」「Rimoから持ってきて」「nottaから持ってきて」「文字起こしある？」と言われたら使用。録画予約と全文の区別、案件別の保存手順を含む。
+description: Google Meet・Nottaの会議の文字起こしを確認・回収する。「会議終わった」「nottaから持ってきて」「文字起こしある？」と言われたら使用。録画予約と全文の区別、案件別の保存手順を含む。
 ---
 
 # 会議の文字起こしの確認・回収（NSK全案件共通）
 
-## Rimoの全文を取得する（2026-12-21追加）
+## 文字起こしを確認するとき
 
-- Rimoを指定されたら直接Rimoを確認。指定がないときはGoogle Meet開催なら下記のMeet原本を優先し、未着・空の場合や先方のZoom・TeamsではRimoも直接探す。過去のNotta記録の探し方は後述。RimoからNotta_Inboxへの自動転送を前提にしない。
-- 公式CLIは `rimo`（MacBookでは `~/.local/bin/rimo`）。ローカルMCPの `rimo mcp` と同じ認証を使う。別端末の認証を推定しない。必要なら `rimo auth status` でアカウントを確認。未認証なら `rimo auth login` を対話端末で直接実行し、深石さんがブラウザで認可する。出力をパイプに通すとコード貼り付け方式になった。認証URLやコードは共有しない。
-- 一覧は `rimo note list --today`、別日は `rimo note list --since YYYY-MM-DD --until 翌日の日付`（JST、終了日は除外）。開催日時・カレンダーの会議名で照合し、必要なら次ページや `rimo note list --attended` も確認。MCPでは `note_list`、`note_list_attended`。検索結果だけで会議の内容を判断しない。
-- `RECORDING_SCHEDULED` は予約。処理中・失敗・完了を区別し、`ASR_DONE` でも本文が空なら取得済みとしない。録画予定のノートでは全文の取得に成功しても空になることを確認した。
-- 全文は `rimo note transcript get <ノートIDまたはURL> --timestamps`。MCPでは `note_read` に `note_id`、`format="transcript"`、`timestamps=true` を指定（既定は要約）。冒頭から末尾まで読む。長文はCLIで一時ファイルに取り、分けて全て読む。話者不明の発言を断定しない。報告に確認元と未確認の範囲を明記する。
+- 開催日時と会議名を照合し、予約や要約だけで判断しない。文字起こしの本文が空なら取得済みとしない。全文は冒頭から末尾まで読み、話者不明の発言を断定しない。確認元と未確認の範囲を明記する。
 - 回収時は会議日で `YYMMDD_会議名.txt` とし、対象案件の保存先（通常 `06_Recording`）・共有範囲・既存原本を照合する。空ファイルや重複を作らない。参照だけの依頼では、録画・共有設定の変更、ファイル配布、Slack投稿は行わない。
 
-## Nottaの既存記録
+## Nottaの保存先
 
-Nottaの従来の経路は Notta → Zapier(v2) → Googleドライブの
+Nottaの文字起こしは Notta → Zapier(v2) → Googleドライブの
 `~/Library/CloudStorage/GoogleDrive-fukaishi@nsketch.com/My Drive/Notta_Inbox/`
 への自動保存（NSKワークスペース全案件共通の受け皿）。
 
 ## ⚠️ 先にGoogle Meetの成果物を確認する会議（2026-08-12 深石さん指示）
 
-**Google Meetの会議（N朝会などの社内定例・Meet開催の顧客MTG）は、まず `My Drive/Google Meet/` の配下を確認**し、無かったらRimo、従来の記録はNottaも確認する。
+**Google Meetの会議（N朝会などの社内定例・Meet開催の顧客MTG）は、まず `My Drive/Google Meet/` の配下を確認**し、見つからなければNottaを確認する。
 - **置き場所（2026-09-24 実物で確認。MacBook・Mac mini とも同じ構成）**:
   - ⚠️ マイドライブ直下の `My Drive/Meet Recordings/` は**もう無い**。2026-08-26 に `My Drive/Google Meet/` が作られ、`Meet Recordings` はその配下にある（フォルダIDは従来と同じ `1FeGWMGQgOc6TsDNptpjQ7T-mYlv_Nhmd`）
   - **定例** → `Google Meet/<会議名> (recurring)/`（例: `N朝会 (recurring)/`・`Nクリエイティブチェック (recurring)/`・`湯本電機_定例 (recurring)/`）
@@ -42,7 +38,7 @@ Nottaの従来の経路は Notta → Zapier(v2) → Googleドライブの
 - **Geminiメモ・録画が無く `～Transcript.gdoc` だけの会議もある**（2026-09-24時点で11件: nancoオンライン相談・そら植物園の一部・会議コード名の会議など）。中身がほぼ空の例もある（9/10 `[湯本電機]インナー作業`）→ 下記の秒付きタイムスタンプgdoc・Notta_Inboxも見る
 - `.gdoc` は175バイトのポインタファイル。`cat` して `doc_id` を取り、**Google Drive MCPの `read_file_content`（fileId=doc_id）で本文を取得**できる（Geminiメモの.gdocは、メモと全文文字起こしが1ドキュメントに入っている）。Drive MCP上のタイトルは日付がスラッシュ区切り（例: `N朝会 - 2026/09/24 10:01 JST - Gemini によるメモ`）で、ローカルのファイル名（`2026 09 24`）と表記が違う
 - Geminiメモの話者ラベルもNotta同様に誤りうる。文脈と矛盾する発言は断定しない
-- 従来の使い分け（2026-08-12 深石さん、Rimo導入前）: **Nスケッチ主催＝Google Meet**（文字起こし・録画は `Google Meet/` 配下へ）／**クライアント主催・クライアント都合＝Nottaを参加させる**（Notta_Inboxへ着弾）
+- 使い分け（2026-08-12 深石さん）: **Nスケッチ主催＝Google Meet**（文字起こし・録画は `Google Meet/` 配下へ）／**クライアント主催・クライアント都合＝Nottaを参加させる**（Notta_Inboxへ着弾）
 - **同じ会議が両方に記録されることがある**。実例: `260810_[湯本]相談`・`GSI棚卸し_260803_*` はNotta_Inboxの.txtと `Google Meet/Meet Recordings/` 側の同名.gdocの両方にある。逆に社内のN朝会の文字起こしがNotta_Inbox側に着弾している例もある → 見つからない・判断に迷うときは両方を確認する
 - **`会議名 - YYYY-MM-DD HH:MM:SS.gdoc`（秒までのタイムスタンプ形式）は `Google Meet/Meet Recordings/` に着弾する**（2026-08-28 島津第五回で確認。2026-08-26の会議別フォルダ化の後も、このgdocは会議別フォルダではなくここに来る・9/18分まで確認）。これはGeminiメモとは別物で、**Notta形式（⏰日時・分数・実名話者）の文字起こしDoc**。**Teams会議でも生成され**、Notta_Inboxの.txtより早い（実例: 会議終了5分後にgdoc着弾、.txtは1時間後も未着）。読み方は同じ（catでdoc_id→read_file_content）。Notta_Inboxに.txtが無くてもこちらに全文があることがある
 - **⚠️ .txtは永久に来ないことがある（2026-08-28 島津第五回で実証・Zapier実機調査済み）**: Notta_Inboxへの.txtを作るZap「Create Google Drive files from new Notta transcripts」のトリガーは**Instant（Webhook）型**。NottaからのWebhookが欠落するとその回の.txtは**再送されず二度と来ない**（第五回はNottaワークスペースに文字起こしが存在し、gdocルートは17:05に着弾したのに、Zapは未発火のままだった。Zap自体はON・同日14:03の別会議では正常発火）。→ **.txtが数十分待っても来なければ、上のタイムスタンプgdocルートから回収するのが正**（同一ソースなので突合も不要）

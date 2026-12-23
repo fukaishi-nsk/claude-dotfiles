@@ -3,6 +3,7 @@
 # 直すことはしない（知らせるだけ・2026-10-19 深石さん決定）。直すときは相手側の Claude に頼む。
 #   Mac mini で: buddy-check.sh 3090     （3090 を見る）
 #   3090 で:     buddy-check.sh macmini  （Mac mini を見る）
+#   Mac mini で: buddy-check.sh claude   （自分の Claude Code のログイン切れを見る・2026-12-23 追加）
 set -u
 TARGET="${1:-}"
 DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -23,6 +24,14 @@ evaluate() {
   PROBLEMS=""; WARNINGS=""
   local out k v
   out=$(probe | tr -d '\r')
+  if [ "$TARGET" = claude ]; then
+    case "$out" in
+      logged_in=true) ;;
+      logged_in=false) PROBLEMS="Claude Code のログインが切れている（リモートコントロールが使えない）" ;;
+      *) PROBLEMS="ログイン状態を確認できない（claude auth status の応答なし）" ;;
+    esac
+    return
+  fi
   if [ -z "$out" ]; then
     PROBLEMS="SSH がつながらない（電源断・固まり・LAN の不調の可能性）"; return
   fi
@@ -71,6 +80,11 @@ if [ -f "$STATE_FILE" ]; then
 fi
 NOW=$(date +%s); NOTIFIED_AT=$PREV_AT
 STAMP=$(date '+%m/%d %H:%M')
+if [ "$TARGET" = claude ]; then
+  HOWTO='Mac mini の画面（離れた場所からは Parsec）のターミナルで `claude auth login` を実行し、ブラウザで承認してください。リモートコントロールは1分ほどで自動で戻ります。'
+else
+  HOWTO="直すときは ${HELPER} の Claude に「${NAME}を直して」と頼んでください（スキル ${SKILL}）。"
+fi
 bullets() { printf '%s\n' "$1" | sed 's/^/• /'; }
 
 if [ "$STATUS" = OK ]; then
@@ -82,7 +96,7 @@ elif [ "$STATUS" != "$PREV_STATUS" ] || [ "$KEY" != "$PREV_KEY" ] || [ $((NOW - 
   if [ "$STATUS" = NG ]; then
     notify ":rotating_light: *${NAME}* に異常があります（${HELPER} が ${STAMP} に検知）
 $(bullets "$PROBLEMS")$( [ -n "$WARNINGS" ] && printf '\n%s' "$(bullets "$WARNINGS")" )
-直すときは ${HELPER} の Claude に「${NAME}を直して」と頼んでください（スキル ${SKILL}）。"
+${HOWTO}"
   else
     notify ":warning: *${NAME}* の注意点（${HELPER} が ${STAMP} に確認）
 $(bullets "$WARNINGS")"

@@ -31,7 +31,9 @@ set_target() {
       NAME="Mac mini"; HELPER="3090"; SKILL="macmini-recover" ;;
     3090)
       NAME="3090"; HELPER="Mac mini"; SKILL="nsk3090-recover" ;;
-    *) echo "usage: $0 macmini|3090" >&2; exit 2 ;;
+    claude)   # Mac mini 自身の Claude Code のログイン（SSH 越しはキーチェーンを読めない恐れがあるので本人が見る）
+      NAME="Mac mini の Claude のログイン"; HELPER="Mac mini"; SKILL="" ;;
+    *) echo "usage: $0 macmini|3090|claude" >&2; exit 2 ;;
   esac
 }
 
@@ -39,6 +41,10 @@ set_target() {
 probe() {
   local dir; dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   case "$TARGET" in
+    claude)
+      # auth status は未ログインだと非0で終わるので、終了コードではなく出力で判定する。固まったら60秒で切る
+      perl -e 'alarm 60; exec @ARGV' "${CLAUDE_BIN:-/opt/homebrew/bin/claude}" auth status 2>/dev/null </dev/null |
+        sed -nE 's/.*"loggedIn": *(true|false).*/logged_in=\1/p' ;;
     macmini)
       tr -d '\r' < "$dir/probe-macmini.sh" | ssh -o BatchMode=yes -o ConnectTimeout=10 macmini 'bash -s' 2>/dev/null ;;
     3090)
